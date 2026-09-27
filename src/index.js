@@ -14,6 +14,37 @@ export default {
 
       const ociPayload = await request.json();
 
+      // 1.5 Handle simple alerts pushed directly from the game server
+      // (crash / auto-restart detection) - not OCI-sourced.
+      if (ociPayload.source === "valheim-server" && ociPayload.event) {
+        const event = ociPayload.event;
+        const isCrash = event === "crash";
+
+        const discordPayload = {
+          embeds: [{
+            title: isCrash ? "🚨 Valheim Server Crashed 🚨" : "🔄 Valheim Server Restarting 🔄",
+            description: ociPayload.message || "The Valheim server process stopped unexpectedly.",
+            color: isCrash ? 15158332 : 16753920, // Red : Amber
+            fields: [
+              { name: "Server", value: "baity-server", inline: true },
+              { name: "Event", value: event, inline: true },
+              { name: "State", value: ociPayload.state || (isCrash ? "CRASHED" : "RESTARTING"), inline: true }
+            ],
+            footer: { text: "OCI Monitoring | Valheim Server" },
+            timestamp: new Date().toISOString()
+          }]
+        };
+
+        await fetch(webhook, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(discordPayload)
+        });
+
+        console.log("Discord notified: " + event);
+        return new Response("OK", { status: 200 });
+      }
+
       // 2. Logic: Trigger if it's an Alarm State Change or Notification
       const isAlarm = ociPayload.alarmMetaData || ociPayload.type?.includes("_TO_");
       const isNotification = ociPayload.type === "Notification";
